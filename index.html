@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Snack English Coach — ฝึกพูดขายขนมไทย</title>
+  <meta name="description" content="โค้ชฝึกพูดภาษาอังกฤษสำหรับแม่ค้าขนมไทย 5 อย่าง พร้อมคำอ่านภาษาไทย เสียงอ่าน และฝึกคุย Roleplay กับลูกค้าต่างชาติ">
+
+  <!-- PWA & iOS Safari Home Screen Meta Tags -->
+  <meta name="theme-color" content="#D97706">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Snack Coach">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+
+  <!-- Google Fonts with graceful offline system fallbacks -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <img
+          src="./icons/icon-192.png"
+          alt="Snack English Coach"
+          class="brand-icon"
+          width="40"
+          height="40"
+        >
+        <div class="brand-text">
+          <h1 class="brand-title">Snack English Coach</h1>
+          <p class="brand-subtitle">ฝึกพูดขายขนมไทย 5 อย่าง</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button
+          type="button"
+          id="speed-toggle-btn"
+          class="speed-pill"
+          aria-label="สลับความเร็วเสียงอ่านภาษาอังกฤษ"
+          title="สลับความเร็วเสียงอ่าน (ปกติ / ช้า)"
+        >
+          <span class="speed-pill-icon" aria-hidden="true">🗣️</span>
+          <span class="speed-pill-label">ปกติ</span>
+        </button>
+
+        <button
+          type="button"
+          id="settings-btn"
+          class="icon-btn"
+          aria-label="ตั้งค่า API Key และเสียงพูด"
+          title="ตั้งค่า"
+        >
+          <span aria-hidden="true">⚙️</span>
+          <span id="settings-key-dot" class="status-dot" aria-hidden="true"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content Area -->
+    <main class="app-main" id="app-main">
+      <!-- TAB 1: SNACKS -->
+      <section
+        id="tab-snacks"
+        class="tab-panel is-active"
+        role="tabpanel"
+        aria-labelledby="nav-btn-snacks"
+      >
+        <div class="section-intro">
+          <span class="section-intro-icon" aria-hidden="true">🧺</span>
+          <p>แตะปุ่มเสียงเพื่อฝึกเรียกชื่อขนมและคำอธิบาย ปรับความเร็วเสียงได้ทันทีที่มุมบนขวา</p>
+        </div>
+        <div id="snacks-list" class="card-stack"></div>
+      </section>
+
+      <!-- TAB 2: PHRASES -->
+      <section
+        id="tab-phrases"
+        class="tab-panel"
+        role="tabpanel"
+        aria-labelledby="nav-btn-phrases"
+        hidden
+      >
+        <div
+          id="phrase-filter-bar"
+          class="chip-scroll-bar"
+          role="tablist"
+          aria-label="หมวดหมู่ประโยคหน้าร้าน"
+        ></div>
+        <div id="phrases-list" class="phrases-container"></div>
+      </section>
+
+      <!-- TAB 3: ROLEPLAY -->
+      <section
+        id="tab-roleplay"
+        class="tab-panel tab-panel-roleplay"
+        role="tabpanel"
+        aria-labelledby="nav-btn-roleplay"
+        hidden
+      >
+        <!-- Demo Mode Notice Banner -->
+        <div id="demo-mode-banner" class="demo-banner" hidden>
+          <div class="demo-banner-text">
+            <strong>🧪 โหมดทดลอง (Demo Mode)</strong>
+            <span>ใส่ Gemini API Key ฟรี เพื่อคุยโต้ตอบกับลูกค้า AI จริง</span>
+          </div>
+          <button type="button" id="banner-open-settings" class="btn-chip-accent">
+            ใส่คีย์
+          </button>
+        </div>
+
+        <!-- Scenario Selector & Reset -->
+        <div class="roleplay-toolbar">
+          <div
+            id="scenario-pills"
+            class="scenario-scroll"
+            aria-label="เลือกสถานการณ์ฝึกพูด"
+          ></div>
+          <button
+            type="button"
+            id="roleplay-reset-btn"
+            class="reset-btn"
+            aria-label="เริ่มบทสนทนาใหม่"
+          >
+            🔄 เริ่มใหม่
+          </button>
+        </div>
+
+        <!-- Scrollable Chat Feed -->
+        <div
+          id="chat-feed"
+          class="chat-feed"
+          aria-live="polite"
+          aria-label="บทสนทนาฝึกพูดกับลูกค้าต่างชาติ"
+        ></div>
+
+        <!-- Bottom Thumb-Zone Controls -->
+        <div class="roleplay-dock">
+          <!-- Collapsible Beginner Hint Drawer -->
+          <div id="hint-drawer" class="hint-drawer" hidden>
+            <div class="hint-drawer-head">
+              <span class="hint-drawer-title">💡 แนวทางตอบลูกค้า</span>
+              <button
+                type="button"
+                id="close-hint-btn"
+                class="hint-close-btn"
+                aria-label="ซ่อนตัวอย่างคำตอบ"
+              >✕</button>
+            </div>
+            <p id="hint-th-text" class="hint-th"></p>
+            <div class="hint-sample-box">
+              <p id="hint-en-text" class="hint-en"></p>
+              <div class="hint-actions">
+                <button type="button" id="hint-speak-btn" class="btn-mini">
+                  🔊 ฟังตัวอย่าง
+                </button>
+                <button type="button" id="hint-use-btn" class="btn-mini btn-mini-primary">
+                  ✨ ใช้ประโยคนี้
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Interim Transcript / STT Feedback Bar -->
+          <div id="interim-bar" class="interim-bar" hidden>
+            <span class="interim-dot" aria-hidden="true"></span>
+            <span id="interim-text" class="interim-text"></span>
+          </div>
+
+          <!-- STT Unsupported Reassuring Notice -->
+          <div id="stt-unsupported-note" class="stt-note" hidden>
+            ⌨️ เบราว์เซอร์นี้ไม่รองรับการรับเสียงพูดอัตโนมัติ คุณสามารถพิมพ์ภาษาอังกฤษด้านล่างเพื่อฝึกคุยกับลูกค้าได้เลย
+          </div>
+
+          <!-- Hint Toggle + Mic Control Row -->
+          <div class="dock-primary-row">
+            <button
+              type="button"
+              id="toggle-hint-btn"
+              class="hint-pill-btn"
+              aria-expanded="false"
+              aria-controls="hint-drawer"
+            >
+              💡 ดูตัวอย่างคำตอบ
+            </button>
+            <span id="roleplay-mode-pill" class="mode-mini-pill"></span>
+          </div>
+
+          <!-- HUGE Walkie-Talkie Mic Button -->
+          <button
+            type="button"
+            id="mic-btn"
+            class="mic-btn"
+            aria-pressed="false"
+          >
+            <span class="mic-btn-icon" aria-hidden="true">🎙️</span>
+            <span class="mic-btn-label">กดเพื่อพูดภาษาอังกฤษ</span>
+          </button>
+
+          <!-- Always-available Fallback Text Input Form -->
+          <form id="chat-form" class="chat-input-row" autocomplete="off">
+            <input
+              type="text"
+              id="chat-text-input"
+              class="chat-text-input"
+              placeholder="พิมพ์ภาษาอังกฤษแทนการพูด..."
+              aria-label="พิมพ์ข้อความภาษาอังกฤษถึงลูกค้า"
+              enterkeyhint="send"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="sentences"
+            >
+            <button
+              type="submit"
+              id="chat-send-btn"
+              class="chat-send-btn"
+              aria-label="ส่งข้อความ"
+            >
+              ส่ง
+            </button>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <!-- Fixed 3-Tab Bottom Navigation -->
+    <nav class="bottom-nav" role="tablist" aria-label="เมนูหลัก">
+      <button
+        type="button"
+        id="nav-btn-snacks"
+        class="nav-item is-active"
+        data-tab="snacks"
+        role="tab"
+        aria-selected="true"
+        aria-controls="tab-snacks"
+      >
+        <span class="nav-icon" aria-hidden="true">🍌</span>
+        <span class="nav-label">เมนูขนม</span>
+      </button>
+
+      <button
+        type="button"
+        id="nav-btn-phrases"
+        class="nav-item"
+        data-tab="phrases"
+        role="tab"
+        aria-selected="false"
+        aria-controls="tab-phrases"
+      >
+        <span class="nav-icon" aria-hidden="true">💬</span>
+        <span class="nav-label">ประโยคหน้าร้าน</span>
+      </button>
+
+      <button
+        type="button"
+        id="nav-btn-roleplay"
+        class="nav-item"
+        data-tab="roleplay"
+        role="tab"
+        aria-selected="false"
+        aria-controls="tab-roleplay"
+      >
+        <span class="nav-icon" aria-hidden="true">🎙️</span>
+        <span class="nav-label">ฝึกพูด Roleplay</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Settings Slide-Up Sheet Modal -->
+  <div id="settings-backdrop" class="modal-backdrop" hidden>
+    <div
+      id="settings-modal"
+      class="sheet-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-modal-title"
+    >
+      <div class="sheet-handle" aria-hidden="true"></div>
+
+      <div class="sheet-header">
+        <h2 id="settings-modal-title" class="sheet-title">⚙️ ตั้งค่าแอปและเสียงพูด</h2>
+        <button
+          type="button"
+          id="settings-close-btn"
+          class="sheet-close-btn"
+          aria-label="ปิดหน้าต่างตั้งค่า"
+        >✕</button>
+      </div>
+
+      <div class="sheet-body">
+        <!-- Gemini API Key Section -->
+        <section class="settings-card">
+          <div class="settings-card-head">
+            <h3>🤖 Gemini API Key (สำหรับ AI Roleplay)</h3>
+            <span id="api-status-badge" class="status-badge">โหมดทดลอง</span>
+          </div>
+
+          <label for="api-key-input" class="field-label">คีย์จาก Google AI Studio</label>
+          <div class="password-input-wrap">
+            <input
+              type="password"
+              id="api-key-input"
+              class="text-field"
+              placeholder="วางคีย์ AIza... ที่นี่"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+            >
+            <button
+              type="button"
+              id="toggle-key-visibility"
+              class="eye-btn"
+              aria-label="แสดงหรือซ่อน API Key"
+              aria-pressed="false"
+            >👁️</button>
+          </div>
+
+          <p id="api-test-feedback" class="api-feedback" hidden></p>
+
+          <div class="settings-btn-row">
+            <button type="button" id="save-test-key-btn" class="btn-primary">
+              ทดสอบและบันทึก
+            </button>
+            <button type="button" id="clear-key-btn" class="btn-danger-ghost">
+              ลบคีย์
+            </button>
+          </div>
+
+          <div class="help-box">
+            <p class="help-box-title">วิธีขอ Gemini API Key ฟรี (ใช้เวลา 1 นาที):</p>
+            <ol class="help-steps">
+              <li>
+                เปิด
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >Google AI Studio (aistudio.google.com/apikey)</a>
+                แล้วล็อกอินบัญชี Google
+              </li>
+              <li>กดปุ่ม <strong>Create API key</strong> แล้วคัดลอกรหัสมาวางในช่องด้านบน</li>
+              <li>กด <strong>ทดสอบและบันทึก</strong> เพื่อเริ่มคุยกับลูกค้า AI ได้เลย</li>
+            </ol>
+            <p class="privacy-note">
+              🔒 ปลอดภัย: คีย์จะถูกเก็บเฉพาะในเครื่องของคุณ (<code>localStorage</code>) เท่านั้น
+            </p>
+          </div>
+        </section>
+
+        <!-- Speech Settings Section -->
+        <section class="settings-card">
+          <div class="settings-card-head">
+            <h3>🔊 ตั้งค่าเสียงอ่านภาษาอังกฤษ</h3>
+          </div>
+
+          <div class="setting-group">
+            <span class="field-label">สำเนียงภาษาอังกฤษ (Accent)</span>
+            <div class="segmented-control" role="group" aria-label="เลือกสำเนียงภาษาอังกฤษ">
+              <button
+                type="button"
+                class="seg-btn"
+                data-accent="en-US"
+                id="accent-us-btn"
+              >🇺🇸 US (en-US)</button>
+              <button
+                type="button"
+                class="seg-btn"
+                data-accent="en-GB"
+                id="accent-gb-btn"
+              >🇬🇧 UK (en-GB)</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <span class="field-label">ความเร็วเสียงพูด</span>
+            <div class="segmented-control" role="group" aria-label="เลือกความเร็วเสียงพูด">
+              <button
+                type="button"
+                class="seg-btn"
+                data-rate="normal"
+                id="rate-normal-btn"
+              >🗣️ ปกติ</button>
+              <button
+                type="button"
+                class="seg-btn"
+                data-rate="slow"
+                id="rate-slow-btn"
+              >🐢 ช้า (ฟังชัด)</button>
+            </div>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-row-text">
+              <label for="auto-speak-toggle" class="toggle-label">อ่านเสียงลูกค้าอัตโนมัติ</label>
+              <span class="toggle-desc">เล่นเสียงตอบกลับของลูกค้าต่างชาติทันทีในโหมด Roleplay</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="auto-speak-toggle" checked>
+              <span class="switch-slider" aria-hidden="true"></span>
+            </label>
+          </div>
+
+          <button type="button" id="test-voice-btn" class="btn-secondary full-width">
+            🔊 ทดสอบฟังเสียงภาษาอังกฤษ
+          </button>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

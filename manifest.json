@@ -1,0 +1,27 @@
+{
+  "name": "Snack English Coach — ฝึกพูดขายขนมไทย",
+  "short_name": "Snack Coach",
+  "description": "โค้ชฝึกพูดภาษาอังกฤษสำหรับแม่ค้าขนมไทย 5 อย่าง พร้อมคำอ่านไทย เสียงอ่าน และฝึกคุยกับลูกค้า AI",
+  "lang": "th",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFFBF5",
+  "theme_color": "#D97706",
+  "categories": ["education", "food", "utilities"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
