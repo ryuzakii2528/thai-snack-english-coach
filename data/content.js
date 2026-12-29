@@ -87,7 +87,7 @@ export const SNACKS = [
   },
   {
     id: "khao-niao-kuan",
-    thaiName: "ข้าวเหนียวจาวและดำกวนทอด",
+    thaiName: "ข้าวเหนียวขาวและข้าวเหนียวดำกวนทอด",
     englishName: "Fried sweet sticky rice cakes, white and black",
     thaiReading: "ฟรายด์ สวีท สติ๊ก-กี้ ไรซ์ เค้กส์, ไวท์ แอนด์ แบล็ค",
     englishDesc:

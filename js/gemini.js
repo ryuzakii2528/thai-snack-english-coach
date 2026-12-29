@@ -19,7 +19,7 @@ const DEFAULT_STALL_MENU_SUMMARY = [
   '1. ข้าวเม่าทอด — Fried banana coated with crispy rice (~20 baht/bag)',
   '2. ขนมดอกโดน — Southern Thai sweet coconut pancake (~20 baht/bag)',
   '3. หัวมันกวนทอด — Fried sweet cassava balls: Made from grated cassava, coconut milk, and sugar, then deep-fried (~20 baht/bag)',
-  '4. ข้าวเหนียวจาวและดำกวนทอด — Fried sweet sticky rice cakes, white and black (~20 baht/bag)',
+  '4. ข้าวเหนียวขาวและข้าวเหนียวดำกวนทอด — Fried sweet sticky rice cakes, white and black (~20 baht/bag)',
   '5. ขนมมดทอด — Crispy fried sweet rice balls with mung bean filling: Stuffed with sweet yellow split mung beans (~20 baht/bag)',
 ];
 
