@@ -37,7 +37,7 @@
 
 ## 🔑 วิธีตั้งค่า Gemini API Key ในแอป
 
-เพื่อให้ลูกค้า AI โต้ตอบได้อย่างอิสระและเป็นธรรมชาติ (ใช้โมเดล `gemini-2.5-flash`):
+เพื่อให้ลูกค้า AI โต้ตอบได้อย่างอิสระและเป็นธรรมชาติ (ใช้ Interactions API โมเดล `gemini-helium` พร้อมระบบสลับโมเดลสำรองอัตโนมัติ):
 
 1. ไปที่ [Google AI Studio (API Keys)](https://aistudio.google.com/apikey) และเข้าสู่ระบบด้วยบัญชี Google
 2. กดปุ่ม **Create API key** เพื่อสร้างคีย์ฟรี แล้วคัดลอก (Copy) คีย์นั้นไว้

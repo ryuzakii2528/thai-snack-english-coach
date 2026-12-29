@@ -5,11 +5,21 @@
 
 export const API_KEY_STORAGE_KEY = 'snack_coach_gemini_api_key';
 export const MODEL_STORAGE_KEY = 'snack_coach_gemini_model';
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
+export const FALLBACK_GEMINI_MODELS = [
+  'gemini-helium',
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+  'gemini-flash-latest',
+  'gemini-3.1-flash-lite',
+];
 
-const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const GEMINI_INTERACTIONS_URL =
+  'https://generativelanguage.googleapis.com/v1/interactions';
 const REQUEST_TIMEOUT_MS = 25000;
 const TEST_TIMEOUT_MS = 15000;
+
+const DEPRECATED_MODEL_PREFIXES = ['gemini-2.5-', 'gemini-2.0-', 'gemini-1.5-', 'gemini-1.0-'];
 
 // In-memory fallbacks when localStorage is unavailable (e.g. Safari Private Mode).
 let memoryApiKey = '';
@@ -24,30 +34,30 @@ const DEFAULT_STALL_MENU_SUMMARY = [
 ];
 
 const ROLEPLAY_RESPONSE_SCHEMA = {
-  type: 'OBJECT',
+  type: 'object',
   properties: {
     customerReplyEn: {
-      type: 'STRING',
+      type: 'string',
       description: '1-2 short natural sentences from a friendly foreign tourist.',
     },
     customerReplyTh: {
-      type: 'STRING',
+      type: 'string',
       description: 'Concise natural Thai translation of customerReplyEn.',
     },
     understood: {
-      type: 'BOOLEAN',
+      type: 'boolean',
       description: 'True if the tourist could reasonably understand the seller.',
     },
     feedbackTh: {
-      type: 'STRING',
+      type: 'string',
       description: 'Short encouraging Thai coaching feedback (1-2 sentences).',
     },
     betterPhraseEn: {
-      type: 'STRING',
+      type: 'string',
       description: 'A natural, simple street-vendor English phrase the seller could say.',
     },
     betterPhraseReadingTh: {
-      type: 'STRING',
+      type: 'string',
       description: 'Easy-to-read Thai phonetic reading (คำอ่านภาษาไทย) of betterPhraseEn.',
     },
   },
@@ -104,14 +114,39 @@ function createUserError(messageTh, { status = null, cause = null } = {}) {
   return err;
 }
 
+function isDeprecatedModel(modelName) {
+  const lower = String(modelName || '').trim().toLowerCase();
+  return DEPRECATED_MODEL_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
 function getConfiguredModel() {
   const stored = safeStorageGet(MODEL_STORAGE_KEY);
   const trimmed = String(stored || '').trim();
-  if (trimmed) {
+  if (trimmed && !isDeprecatedModel(trimmed)) {
     memoryModel = trimmed;
     return trimmed;
   }
-  return memoryModel || DEFAULT_GEMINI_MODEL;
+  if (trimmed && isDeprecatedModel(trimmed)) {
+    safeStorageRemove(MODEL_STORAGE_KEY);
+  }
+  if (memoryModel && !isDeprecatedModel(memoryModel)) {
+    return memoryModel;
+  }
+  memoryModel = DEFAULT_GEMINI_MODEL;
+  return DEFAULT_GEMINI_MODEL;
+}
+
+function setConfiguredModel(modelName) {
+  const trimmed = String(modelName || '').trim();
+  if (!trimmed || isDeprecatedModel(trimmed)) return;
+  memoryModel = trimmed;
+  safeStorageSet(MODEL_STORAGE_KEY, trimmed);
+}
+
+function getCandidateModels() {
+  const preferred = getConfiguredModel();
+  const list = [preferred, ...FALLBACK_GEMINI_MODELS];
+  return Array.from(new Set(list.filter(Boolean)));
 }
 
 export function getApiKey() {
@@ -144,28 +179,64 @@ export function hasApiKey() {
   return getApiKey().length > 0;
 }
 
-function buildEndpointUrl(model) {
-  return `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`;
+function extractApiErrorDetail(errorBodyText = '') {
+  try {
+    const parsed = JSON.parse(String(errorBodyText || ''));
+    const msg = parsed?.error?.message || parsed?.message || '';
+    return String(msg).trim();
+  } catch {
+    return String(errorBodyText || '').trim();
+  }
+}
+
+function isModelUnavailableError(status, errorBodyText = '') {
+  const lower = extractApiErrorDetail(errorBodyText).toLowerCase();
+  if (status === 404) return true;
+  if (
+    status === 400 &&
+    (lower.includes('model') &&
+      (lower.includes('not found') ||
+        lower.includes('not supported') ||
+        lower.includes('invalid') ||
+        lower.includes('unavailable') ||
+        lower.includes('deprecated')))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function mapHttpErrorMessageTh(status, errorBodyText = '') {
-  const lower = String(errorBodyText || '').toLowerCase();
+  const detail = extractApiErrorDetail(errorBodyText);
+  const lower = detail.toLowerCase();
 
+  if (
+    lower.includes('verify') ||
+    lower.includes('verification') ||
+    lower.includes('free tier') ||
+    lower.includes('billing')
+  ) {
+    return `โปรเจกต์ Google AI Studio นี้อาจยังต้องยืนยันตัวตนหรือเปิดสิทธิ์ใช้งาน Free Tier/Billing ก่อน (${status}) กรุณาตรวจสอบที่ aistudio.google.com ครับ`;
+  }
   if (
     status === 401 ||
     status === 403 ||
-    (status === 400 && (lower.includes('api key') || lower.includes('api_key')))
+    (status === 400 &&
+      (lower.includes('api key') ||
+        lower.includes('api_key') ||
+        lower.includes('unauthenticated') ||
+        lower.includes('permission')))
   ) {
-    return 'API Key ไม่ถูกต้องหรือหมดสิทธิ์ใช้งาน กรุณาตรวจสอบคีย์จาก Google AI Studio ในเมนูตั้งค่าครับ';
+    return 'API Key ไม่ถูกต้อง ถูกจำกัดสิทธิ์ หรือถูกเพิกถอนแล้ว กรุณาตรวจสอบหรือสร้างคีย์ใหม่จาก Google AI Studio ครับ';
   }
   if (status === 400) {
-    return 'คำขอไม่ถูกต้อง (400) กรุณาลองส่งข้อความใหม่อีกครั้งครับ';
+    return 'คำขอไม่ถูกต้อง (400) กรุณาลองใหม่อีกครั้งครับ';
   }
   if (status === 404) {
-    return 'ไม่พบโมเดล Gemini ที่ใช้งานอยู่ กรุณาตรวจสอบการตั้งค่าโมเดลอีกครั้งครับ';
+    return 'ไม่พบโมเดล Gemini ที่โปรเจกต์นี้ใช้งานได้ (404) กรุณาตรวจสอบโปรเจกต์และสิทธิ์โมเดลใน Google AI Studio ครับ';
   }
   if (status === 429) {
-    return 'ใช้งานเกินโควต้าชั่วคราว (429) กรุณารอสักครู่แล้วลองพูดใหม่อีกครั้งครับ';
+    return 'ใช้งานเกินโควต้าชั่วคราว (429) กรุณารอสักครู่แล้วลองใหม่อีกครั้งครับ';
   }
   if (status >= 500) {
     return 'ระบบ Gemini ขัดข้องชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้งครับ';
@@ -194,6 +265,57 @@ async function fetchWithTimeout(url, options, timeoutMs) {
   }
 }
 
+async function callInteractionsWithFallback({ apiKey, buildPayload, timeoutMs }) {
+  const candidates = getCandidateModels();
+  let lastStatus = null;
+  let lastBodyText = '';
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    const model = candidates[i];
+    const response = await fetchWithTimeout(
+      GEMINI_INTERACTIONS_URL,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify(buildPayload(model)),
+      },
+      timeoutMs
+    );
+
+    if (response.ok) {
+      setConfiguredModel(model);
+      const apiJson = await response.json();
+      return { model, apiJson };
+    }
+
+    let bodyText = '';
+    try {
+      bodyText = await response.text();
+    } catch {
+      // Ignore body read error.
+    }
+
+    lastStatus = response.status;
+    lastBodyText = bodyText;
+
+    // If this model is unavailable on the user's project/tier, try the next fallback model.
+    if (isModelUnavailableError(response.status, bodyText) && i < candidates.length - 1) {
+      continue;
+    }
+
+    throw createUserError(mapHttpErrorMessageTh(response.status, bodyText), {
+      status: response.status,
+    });
+  }
+
+  throw createUserError(mapHttpErrorMessageTh(lastStatus || 404, lastBodyText), {
+    status: lastStatus || 404,
+  });
+}
+
 export async function testApiKey(apiKey) {
   const candidateKey = String(apiKey ?? getApiKey()).trim();
   if (!candidateKey) {
@@ -203,50 +325,23 @@ export async function testApiKey(apiKey) {
     };
   }
 
-  const model = getConfiguredModel();
-  const url = buildEndpointUrl(model);
-
   try {
-    const response = await fetchWithTimeout(
-      url,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': candidateKey,
+    const { model } = await callInteractionsWithFallback({
+      apiKey: candidateKey,
+      timeoutMs: TEST_TIMEOUT_MS,
+      buildPayload: (modelName) => ({
+        model: modelName,
+        input: 'Reply with OK',
+        generation_config: {
+          max_output_tokens: 64,
         },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: 'Reply with OK' }],
-            },
-          ],
-          generationConfig: {
-            maxOutputTokens: 64,
-            temperature: 0,
-          },
-        }),
-      },
-      TEST_TIMEOUT_MS
-    );
-
-    if (!response.ok) {
-      let bodyText = '';
-      try {
-        bodyText = await response.text();
-      } catch {
-        // Ignore body read error.
-      }
-      return {
-        ok: false,
-        messageTh: mapHttpErrorMessageTh(response.status, bodyText),
-      };
-    }
+        store: false,
+      }),
+    });
 
     return {
       ok: true,
-      messageTh: 'เชื่อมต่อ Gemini API สำเร็จ! พร้อมฝึกพูดโต้ตอบกับลูกค้า AI แล้วครับ',
+      messageTh: `เชื่อมต่อ Gemini API สำเร็จ! (${model}) พร้อมฝึกพูดโต้ตอบกับลูกค้า AI แล้วครับ`,
     };
   } catch (err) {
     return {
@@ -307,17 +402,20 @@ function buildSystemInstruction(scenario, snacks) {
   ].join('\n');
 }
 
-function normalizeHistoryToContents(history, sellerMessage) {
-  const contents = [];
+function normalizeHistoryToSteps(history, sellerMessage) {
+  const steps = [];
 
-  const pushTurn = (role, text) => {
+  const pushStep = (type, text) => {
     const clean = String(text || '').trim();
     if (!clean) return;
-    const prev = contents[contents.length - 1];
-    if (prev && prev.role === role) {
-      prev.parts[0].text = `${prev.parts[0].text}\n${clean}`;
+    const prev = steps[steps.length - 1];
+    if (prev && prev.type === type) {
+      prev.content[0].text = `${prev.content[0].text}\n${clean}`;
     } else {
-      contents.push({ role, parts: [{ text: clean }] });
+      steps.push({
+        type,
+        content: [{ type: 'text', text: clean }],
+      });
     }
   };
 
@@ -342,40 +440,69 @@ function normalizeHistoryToContents(history, sellerMessage) {
       item.parts?.[0]?.text ??
       '';
 
-    pushTurn(isModel ? 'model' : 'user', text);
+    pushStep(isModel ? 'model_output' : 'user_input', text);
   }
 
-  // Gemini REST API works most reliably when contents starts with a 'user' turn.
-  if (contents.length > 0 && contents[0].role === 'model') {
-    contents.unshift({
-      role: 'user',
-      parts: [{ text: '[The tourist walks up to the Thai snack stall and starts talking.]' }],
+  // Ensure the conversation history begins with a user_input step.
+  if (steps.length > 0 && steps[0].type === 'model_output') {
+    steps.unshift({
+      type: 'user_input',
+      content: [
+        {
+          type: 'text',
+          text: '[The tourist walks up to the Thai snack stall and starts talking.]',
+        },
+      ],
     });
   }
 
-  pushTurn('user', `Seller says: "${sellerMessage}"`);
-  return contents;
+  pushStep('user_input', `Seller says: "${sellerMessage}"`);
+  return steps;
 }
 
 function extractResponseText(apiJson) {
-  const parts = apiJson?.candidates?.[0]?.content?.parts;
-  if (!Array.isArray(parts)) return '';
-
-  // Gemini 2.5 models may include internal thought parts ({ thought: true, text: ... }).
-  // Prefer non-thought text parts so JSON parsing targets the actual model output.
-  const visibleParts = parts
-    .filter((part) => part && !part.thought && typeof part.text === 'string')
-    .map((part) => part.text);
-
-  if (visibleParts.length > 0) {
-    return visibleParts.join('\n').trim();
+  // 1. Interactions API v1 schema: `steps` array with `model_output` steps.
+  if (Array.isArray(apiJson?.steps)) {
+    const modelOutputSteps = apiJson.steps.filter(
+      (step) => step && step.type === 'model_output' && Array.isArray(step.content)
+    );
+    if (modelOutputSteps.length > 0) {
+      const texts = [];
+      for (const step of modelOutputSteps) {
+        for (const item of step.content) {
+          if (item && item.type === 'text' && typeof item.text === 'string') {
+            texts.push(item.text);
+          }
+        }
+      }
+      if (texts.length > 0) {
+        return texts.join('\n').trim();
+      }
+    }
   }
 
-  return parts
-    .filter((part) => part && typeof part.text === 'string')
-    .map((part) => part.text)
-    .join('\n')
-    .trim();
+  // 2. Fallback: legacy Interactions `outputs` array.
+  if (Array.isArray(apiJson?.outputs)) {
+    const texts = apiJson.outputs
+      .filter((out) => out && out.type === 'text' && typeof out.text === 'string')
+      .map((out) => out.text);
+    if (texts.length > 0) {
+      return texts.join('\n').trim();
+    }
+  }
+
+  // 3. Fallback: classic `candidates` structure.
+  const parts = apiJson?.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts)) {
+    const visibleParts = parts
+      .filter((part) => part && !part.thought && typeof part.text === 'string')
+      .map((part) => part.text);
+    if (visibleParts.length > 0) {
+      return visibleParts.join('\n').trim();
+    }
+  }
+
+  return '';
 }
 
 function parseJsonWithFallback(rawText) {
@@ -458,51 +585,34 @@ export async function sendRoleplayTurn({
     );
   }
 
-  const model = getConfiguredModel();
-  const url = buildEndpointUrl(model);
-
-  const payload = {
-    systemInstruction: {
-      parts: [{ text: buildSystemInstruction(scenario, snacks) }],
-    },
-    contents: normalizeHistoryToContents(history, cleanMessage),
-    generationConfig: {
-      temperature: 0.7,
-      maxOutputTokens: 2048,
-      responseMimeType: 'application/json',
-      responseSchema: ROLEPLAY_RESPONSE_SCHEMA,
-    },
-  };
-
-  const response = await fetchWithTimeout(
-    url,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify(payload),
-    },
-    REQUEST_TIMEOUT_MS
-  );
-
-  if (!response.ok) {
-    let bodyText = '';
-    try {
-      bodyText = await response.text();
-    } catch {
-      // Ignore body read error.
-    }
-    throw createUserError(mapHttpErrorMessageTh(response.status, bodyText), {
-      status: response.status,
-    });
-  }
+  const systemInstruction = buildSystemInstruction(scenario, snacks);
+  const inputSteps = normalizeHistoryToSteps(history, cleanMessage);
 
   let apiJson;
   try {
-    apiJson = await response.json();
+    const result = await callInteractionsWithFallback({
+      apiKey,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      buildPayload: (modelName) => ({
+        model: modelName,
+        system_instruction: systemInstruction,
+        input: inputSteps,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: ROLEPLAY_RESPONSE_SCHEMA,
+        },
+        generation_config: {
+          max_output_tokens: 2048,
+        },
+        store: false,
+      }),
+    });
+    apiJson = result.apiJson;
   } catch (err) {
+    if (err?.userMessageTh) {
+      throw err;
+    }
     throw createUserError('อ่านคำตอบจาก Gemini ไม่สำเร็จ กรุณาลองใหม่อีกครั้งครับ', {
       cause: err,
     });
