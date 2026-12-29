@@ -345,6 +345,71 @@ a:focus-visible {
   gap: 10px;
 }
 
+.snack-tabs-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.snack-tab-btn {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1.5px solid var(--border-warm);
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: var(--shadow-soft);
+  transition: transform 0.12s ease, background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.snack-tab-btn:active {
+  transform: scale(0.96);
+}
+
+.snack-tab-btn.is-active {
+  background: linear-gradient(180deg, #E2820A 0%, var(--caramel) 100%);
+  border-color: var(--caramel-dark);
+  color: #FFFFFF;
+  font-weight: 700;
+  box-shadow: 0 4px 10px rgba(217, 119, 6, 0.26);
+}
+
+.snack-tab-emoji {
+  font-size: 1.05rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.snack-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.snack-card-enter {
+  animation: snackCardFadeIn 0.18s ease-out;
+}
+
+@keyframes snackCardFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .snack-title-group {
   display: flex;
   align-items: center;

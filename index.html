@@ -75,11 +75,18 @@
         role="tabpanel"
         aria-labelledby="nav-btn-snacks"
       >
-        <div class="section-intro">
-          <span class="section-intro-icon" aria-hidden="true">🧺</span>
-          <p>แตะปุ่มเสียงเพื่อฝึกเรียกชื่อขนมและคำอธิบาย ปรับความเร็วเสียงได้ทันทีที่มุมบนขวา</p>
-        </div>
-        <div id="snacks-list" class="card-stack"></div>
+        <div
+          id="snack-tabs-bar"
+          class="snack-tabs-grid"
+          role="tablist"
+          aria-label="เลือกชนิดขนมไทย"
+        ></div>
+        <div
+          id="snacks-list"
+          class="card-stack"
+          role="tabpanel"
+          aria-live="polite"
+        ></div>
       </section>
 
       <!-- TAB 2: PHRASES -->

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'snack-english-coach-v2';
+const CACHE_NAME = 'snack-english-coach-v3';
 
 const APP_SHELL_ASSETS = [
   './',

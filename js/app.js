@@ -103,6 +103,7 @@ function createSoundWave() {
 
 const state = {
   activeTab: 'snacks',
+  activeSnackId: SNACKS[0]?.id || null,
   phraseFilter: 'all',
   autoSpeak: getAutoSpeak(),
   speechToken: 0,
@@ -124,6 +125,7 @@ const state = {
 let recognizer = null;
 
 const dom = {
+  appMain: document.getElementById('app-main'),
   speedToggleBtn: document.getElementById('speed-toggle-btn'),
   settingsBtn: document.getElementById('settings-btn'),
   settingsKeyDot: document.getElementById('settings-key-dot'),
@@ -135,6 +137,7 @@ const dom = {
   },
   navButtons: Array.from(document.querySelectorAll('.nav-item[data-tab]')),
 
+  snackTabsBar: document.getElementById('snack-tabs-bar'),
   snacksList: document.getElementById('snacks-list'),
   phraseFilterBar: document.getElementById('phrase-filter-bar'),
   phrasesList: document.getElementById('phrases-list'),
@@ -379,146 +382,199 @@ function switchTab(tabName) {
 }
 
 // ============================================================================
-// Tab 1: Render 5 Thai Snack Cards
+// Tab 1: Render 5 Thai Snack Tabs & Active Snack Card
 // ============================================================================
 
-function renderSnacks() {
+function getSnackTabLabel(snack) {
+  if (snack.id === 'khao-niao-kuan') return 'ข้าวเหนียวขาว-ดำ';
+  return snack.thaiName;
+}
+
+function renderSnackTabs() {
+  if (!dom.snackTabsBar) return;
   const fragment = document.createDocumentFragment();
 
   for (const snack of SNACKS) {
-    const emojiBadge = el('div', {
-      className: 'snack-emoji-badge',
-      'aria-hidden': 'true',
-      textContent: snack.emoji || '🍌',
-    });
-
-    if (snack.accentColor) {
-      emojiBadge.style.borderColor = snack.accentColor;
-    }
-
-    const ingredientChips = (snack.ingredients || []).map((ing) =>
-      el('span', { className: 'ingredient-chip' }, [
-        el('span', { textContent: ing.th }),
-        el('span', { textContent: '·' }),
-        el('span', { className: 'ingredient-chip-en', textContent: ing.en }),
-      ])
-    );
-
-    const fullSpeakText = `${snack.englishName}. ${snack.englishDesc}`;
-
-    const mainListenBtn = el(
+    const isActive = state.activeSnackId === snack.id;
+    const btn = el(
       'button',
       {
         type: 'button',
-        className: 'btn-primary full-width',
-        'aria-pressed': 'false',
-        onClick: (e) =>
-          speakWithButton({
-            id: `snack-main-${snack.id}`,
-            text: fullSpeakText,
-            button: e.currentTarget,
-          }),
+        id: `snack-tab-${snack.id}`,
+        className: `snack-tab-btn${isActive ? ' is-active' : ''}`,
+        role: 'tab',
+        'aria-selected': String(isActive),
+        'aria-controls': 'snacks-list',
+        title: snack.thaiName,
+        onClick: () => {
+          if (state.activeSnackId === snack.id) return;
+          stopAllAudio();
+          state.activeSnackId = snack.id;
+          renderSnackTabs();
+          renderSnacks();
+          if (dom.appMain) {
+            dom.appMain.scrollTop = 0;
+          }
+        },
       },
-      ['🔊 ฟังชื่อและคำอธิบาย']
-    );
-
-    const slowListenBtn = el(
-      'button',
-      {
-        type: 'button',
-        className: 'btn-secondary',
-        'aria-pressed': 'false',
-        onClick: (e) =>
-          speakWithButton({
-            id: `snack-slow-${snack.id}`,
-            text: fullSpeakText,
-            button: e.currentTarget,
-            rateMode: 'slow',
-            compactLabel: true,
-          }),
-      },
-      ['🐢 ฟังช้าๆ']
-    );
-
-    const pitchSpeakBtn = el(
-      'button',
-      {
-        type: 'button',
-        className: 'btn-secondary btn-pandan',
-        'aria-pressed': 'false',
-        onClick: (e) =>
-          speakWithButton({
-            id: `snack-pitch-${snack.id}`,
-            text: snack.tastePitch?.en || snack.englishName,
-            button: e.currentTarget,
-            compactLabel: true,
-          }),
-      },
-      ['✨ ฟังคำชวนชิม']
-    );
-
-    const card = el('article', { className: 'snack-card' }, [
-      el('div', { className: 'snack-header' }, [
-        el('div', { className: 'snack-title-group' }, [
-          emojiBadge,
-          el('div', {}, [
-            el('h2', { className: 'snack-thai-name', textContent: snack.thaiName }),
-            el('p', { className: 'snack-thai-desc', textContent: snack.thaiDesc }),
-          ]),
-        ]),
-        el('span', { className: 'price-pill', textContent: snack.samplePrice }),
-      ]),
-
-      el('div', { className: 'snack-en-block' }, [
-        el('p', { className: 'snack-en-name', textContent: snack.englishName }),
-        el('div', { className: 'reading-box' }, [
-          el('span', { className: 'reading-label', textContent: 'คำอ่าน' }),
-          el('span', { textContent: snack.thaiReading }),
-        ]),
-      ]),
-
-      el('div', { className: 'snack-desc-box' }, [
-        el('p', { className: 'snack-desc-en', textContent: snack.englishDesc }),
-        el('p', {
-          className: 'snack-desc-reading',
-          textContent: `คำอ่าน: ${snack.descThaiReading}`,
+      [
+        el('span', {
+          className: 'snack-tab-emoji',
+          'aria-hidden': 'true',
+          textContent: snack.emoji || '🍌',
         }),
-      ]),
-
-      ingredientChips.length > 0
-        ? el('div', { className: 'ingredient-chips' }, ingredientChips)
-        : null,
-
-      snack.tastePitch
-        ? el('details', { className: 'pitch-details' }, [
-            el('summary', { textContent: '✨ ประโยคชวนชิมหน้าร้าน (แตะเพื่อดู)' }),
-            el('div', { className: 'pitch-body' }, [
-              el('p', { className: 'pitch-en', textContent: snack.tastePitch.en }),
-              el('p', {
-                className: 'pitch-reading',
-                textContent: `คำอ่าน: ${snack.tastePitch.thaiReading}`,
-              }),
-              el('p', {
-                className: 'pitch-th',
-                textContent: `แปล: ${snack.tastePitch.th}`,
-              }),
-            ]),
-          ])
-        : null,
-
-      el('div', { className: 'snack-actions' }, [
-        mainListenBtn,
-        el('div', { className: 'snack-secondary-actions' }, [
-          slowListenBtn,
-          pitchSpeakBtn,
-        ]),
-      ]),
-    ]);
-
-    fragment.appendChild(card);
+        el('span', {
+          className: 'snack-tab-label',
+          textContent: getSnackTabLabel(snack),
+        }),
+      ]
+    );
+    fragment.appendChild(btn);
   }
 
-  dom.snacksList.replaceChildren(fragment);
+  dom.snackTabsBar.replaceChildren(fragment);
+}
+
+function renderSnacks() {
+  const snack = SNACKS.find((s) => s.id === state.activeSnackId) || SNACKS[0];
+  if (!snack) {
+    dom.snacksList.replaceChildren();
+    return;
+  }
+
+  state.activeSnackId = snack.id;
+  dom.snacksList.setAttribute('aria-labelledby', `snack-tab-${snack.id}`);
+
+  const emojiBadge = el('div', {
+    className: 'snack-emoji-badge',
+    'aria-hidden': 'true',
+    textContent: snack.emoji || '🍌',
+  });
+
+  if (snack.accentColor) {
+    emojiBadge.style.borderColor = snack.accentColor;
+  }
+
+  const ingredientChips = (snack.ingredients || []).map((ing) =>
+    el('span', { className: 'ingredient-chip' }, [
+      el('span', { textContent: ing.th }),
+      el('span', { textContent: '·' }),
+      el('span', { className: 'ingredient-chip-en', textContent: ing.en }),
+    ])
+  );
+
+  const fullSpeakText = `${snack.englishName}. ${snack.englishDesc}`;
+
+  const mainListenBtn = el(
+    'button',
+    {
+      type: 'button',
+      className: 'btn-primary full-width',
+      'aria-pressed': 'false',
+      onClick: (e) =>
+        speakWithButton({
+          id: `snack-main-${snack.id}`,
+          text: fullSpeakText,
+          button: e.currentTarget,
+        }),
+    },
+    ['🔊 ฟังชื่อและคำอธิบาย']
+  );
+
+  const slowListenBtn = el(
+    'button',
+    {
+      type: 'button',
+      className: 'btn-secondary',
+      'aria-pressed': 'false',
+      onClick: (e) =>
+        speakWithButton({
+          id: `snack-slow-${snack.id}`,
+          text: fullSpeakText,
+          button: e.currentTarget,
+          rateMode: 'slow',
+          compactLabel: true,
+        }),
+    },
+    ['🐢 ฟังช้าๆ']
+  );
+
+  const pitchSpeakBtn = el(
+    'button',
+    {
+      type: 'button',
+      className: 'btn-secondary btn-pandan',
+      'aria-pressed': 'false',
+      onClick: (e) =>
+        speakWithButton({
+          id: `snack-pitch-${snack.id}`,
+          text: snack.tastePitch?.en || snack.englishName,
+          button: e.currentTarget,
+          compactLabel: true,
+        }),
+    },
+    ['✨ ฟังคำชวนชิม']
+  );
+
+  const card = el('article', { className: 'snack-card snack-card-enter' }, [
+    el('div', { className: 'snack-header' }, [
+      el('div', { className: 'snack-title-group' }, [
+        emojiBadge,
+        el('div', {}, [
+          el('h2', { className: 'snack-thai-name', textContent: snack.thaiName }),
+          el('p', { className: 'snack-thai-desc', textContent: snack.thaiDesc }),
+        ]),
+      ]),
+      el('span', { className: 'price-pill', textContent: snack.samplePrice }),
+    ]),
+
+    el('div', { className: 'snack-en-block' }, [
+      el('p', { className: 'snack-en-name', textContent: snack.englishName }),
+      el('div', { className: 'reading-box' }, [
+        el('span', { className: 'reading-label', textContent: 'คำอ่าน' }),
+        el('span', { textContent: snack.thaiReading }),
+      ]),
+    ]),
+
+    el('div', { className: 'snack-desc-box' }, [
+      el('p', { className: 'snack-desc-en', textContent: snack.englishDesc }),
+      el('p', {
+        className: 'snack-desc-reading',
+        textContent: `คำอ่าน: ${snack.descThaiReading}`,
+      }),
+    ]),
+
+    ingredientChips.length > 0
+      ? el('div', { className: 'ingredient-chips' }, ingredientChips)
+      : null,
+
+    snack.tastePitch
+      ? el('details', { className: 'pitch-details' }, [
+          el('summary', { textContent: '✨ ประโยคชวนชิมหน้าร้าน (แตะเพื่อดู)' }),
+          el('div', { className: 'pitch-body' }, [
+            el('p', { className: 'pitch-en', textContent: snack.tastePitch.en }),
+            el('p', {
+              className: 'pitch-reading',
+              textContent: `คำอ่าน: ${snack.tastePitch.thaiReading}`,
+            }),
+            el('p', {
+              className: 'pitch-th',
+              textContent: `แปล: ${snack.tastePitch.th}`,
+            }),
+          ]),
+        ])
+      : null,
+
+    el('div', { className: 'snack-actions' }, [
+      mainListenBtn,
+      el('div', { className: 'snack-secondary-actions' }, [
+        slowListenBtn,
+        pitchSpeakBtn,
+      ]),
+    ]),
+  ]);
+
+  dom.snacksList.replaceChildren(card);
 }
 
 // ============================================================================
@@ -1359,6 +1415,7 @@ function init() {
   syncAccentUI();
   syncApiKeyUI();
 
+  renderSnackTabs();
   renderSnacks();
   renderPhraseFilters();
   renderPhrases();
