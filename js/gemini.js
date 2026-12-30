@@ -5,25 +5,52 @@
 
 export const API_KEY_STORAGE_KEY = 'snack_coach_gemini_api_key';
 export const MODEL_STORAGE_KEY = 'snack_coach_gemini_model';
+export const API_MODE_STORAGE_KEY = 'snack_coach_gemini_api_mode';
 export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
-export const FALLBACK_GEMINI_MODELS = [
-  'gemini-helium',
-  'gemini-4-hydrogen',
-  'gemini-3.5-flash-lite',
-  'gemini-flash-latest',
-  'gemini-3.1-flash-lite',
-];
 
 const GEMINI_INTERACTIONS_URL =
-  'https://generativelanguage.googleapis.com/v1/interactions';
-const REQUEST_TIMEOUT_MS = 25000;
-const TEST_TIMEOUT_MS = 15000;
+  'https://generativelanguage.googleapis.com/v1beta/interactions';
+const GEMINI_MODELS_BASE =
+  'https://generativelanguage.googleapis.com/v1beta/models';
 
-const DEPRECATED_MODEL_PREFIXES = ['gemini-2.5-', 'gemini-2.0-', 'gemini-1.5-', 'gemini-1.0-'];
+const STATIC_CANDIDATES = [
+  { apiMode: 'generateContent', model: 'gemini-helium' },
+  { apiMode: 'interactions', model: 'gemini-helium' },
+  { apiMode: 'generateContent', model: 'gemini-4-hydrogen' },
+  { apiMode: 'generateContent', model: 'gemini-3.5-flash-lite' },
+  { apiMode: 'generateContent', model: 'gemini-flash-latest' },
+  { apiMode: 'generateContent', model: 'gemini-3.1-flash-lite' },
+  { apiMode: 'interactions', model: 'gemini-4-hydrogen' },
+  { apiMode: 'interactions', model: 'gemini-3.5-flash-lite' },
+];
+
+const REQUEST_TIMEOUT_MS = 22000;
+const TEST_ATTEMPT_TIMEOUT_MS = 10000;
+const LIST_MODELS_TIMEOUT_MS = 8000;
+
+const DEPRECATED_MODEL_PREFIXES = ['gemini-2.0-', 'gemini-1.5-', 'gemini-1.0-'];
+const NON_CHAT_MODEL_KEYWORDS = [
+  'embedding',
+  'imagen',
+  'veo',
+  'lyria',
+  'tts',
+  'transcribe',
+  'live',
+  'audio',
+  'image',
+  'robotics',
+  'aqa',
+  'decision',
+  'omni',
+  'genie',
+  'nano-banana',
+];
 
 // In-memory fallbacks when localStorage is unavailable (e.g. Safari Private Mode).
 let memoryApiKey = '';
 let memoryModel = DEFAULT_GEMINI_MODEL;
+let memoryApiMode = 'generateContent';
 
 const DEFAULT_STALL_MENU_SUMMARY = [
   '1. ข้าวเม่าทอด — Fried banana coated with crispy rice (~20 baht/bag)',
@@ -33,7 +60,7 @@ const DEFAULT_STALL_MENU_SUMMARY = [
   '5. ขนมมดทอด — Crispy fried sweet rice balls with mung bean filling: Stuffed with sweet yellow split mung beans (~20 baht/bag)',
 ];
 
-const ROLEPLAY_RESPONSE_SCHEMA = {
+const ROLEPLAY_JSON_SCHEMA = {
   type: 'object',
   properties: {
     customerReplyEn: {
@@ -58,6 +85,44 @@ const ROLEPLAY_RESPONSE_SCHEMA = {
     },
     betterPhraseReadingTh: {
       type: 'string',
+      description: 'Easy-to-read Thai phonetic reading (คำอ่านภาษาไทย) of betterPhraseEn.',
+    },
+  },
+  required: [
+    'customerReplyEn',
+    'customerReplyTh',
+    'understood',
+    'feedbackTh',
+    'betterPhraseEn',
+    'betterPhraseReadingTh',
+  ],
+};
+
+const ROLEPLAY_DISCOVERY_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    customerReplyEn: {
+      type: 'STRING',
+      description: '1-2 short natural sentences from a friendly foreign tourist.',
+    },
+    customerReplyTh: {
+      type: 'STRING',
+      description: 'Concise natural Thai translation of customerReplyEn.',
+    },
+    understood: {
+      type: 'BOOLEAN',
+      description: 'True if the tourist could reasonably understand the seller.',
+    },
+    feedbackTh: {
+      type: 'STRING',
+      description: 'Short encouraging Thai coaching feedback (1-2 sentences).',
+    },
+    betterPhraseEn: {
+      type: 'STRING',
+      description: 'A natural, simple street-vendor English phrase the seller could say.',
+    },
+    betterPhraseReadingTh: {
+      type: 'STRING',
       description: 'Easy-to-read Thai phonetic reading (คำอ่านภาษาไทย) of betterPhraseEn.',
     },
   },
@@ -119,34 +184,59 @@ function isDeprecatedModel(modelName) {
   return DEPRECATED_MODEL_PREFIXES.some((prefix) => lower.startsWith(prefix));
 }
 
-function getConfiguredModel() {
-  const stored = safeStorageGet(MODEL_STORAGE_KEY);
-  const trimmed = String(stored || '').trim();
-  if (trimmed && !isDeprecatedModel(trimmed)) {
-    memoryModel = trimmed;
-    return trimmed;
+function getSavedTarget() {
+  const storedModel = String(safeStorageGet(MODEL_STORAGE_KEY) || '').trim();
+  const storedMode = String(safeStorageGet(API_MODE_STORAGE_KEY) || '').trim();
+  const validMode =
+    storedMode === 'interactions' || storedMode === 'generateContent'
+      ? storedMode
+      : memoryApiMode;
+
+  if (storedModel && !isDeprecatedModel(storedModel)) {
+    memoryModel = storedModel;
+    memoryApiMode = validMode;
+    return { apiMode: validMode, model: storedModel };
   }
-  if (trimmed && isDeprecatedModel(trimmed)) {
+  if (storedModel && isDeprecatedModel(storedModel)) {
     safeStorageRemove(MODEL_STORAGE_KEY);
+    safeStorageRemove(API_MODE_STORAGE_KEY);
   }
-  if (memoryModel && !isDeprecatedModel(memoryModel)) {
-    return memoryModel;
-  }
-  memoryModel = DEFAULT_GEMINI_MODEL;
-  return DEFAULT_GEMINI_MODEL;
+  return null;
 }
 
-function setConfiguredModel(modelName) {
-  const trimmed = String(modelName || '').trim();
-  if (!trimmed || isDeprecatedModel(trimmed)) return;
-  memoryModel = trimmed;
-  safeStorageSet(MODEL_STORAGE_KEY, trimmed);
+function saveWorkingTarget(apiMode, model) {
+  const cleanModel = String(model || '').trim();
+  const cleanMode = apiMode === 'interactions' ? 'interactions' : 'generateContent';
+  if (!cleanModel) return;
+  memoryModel = cleanModel;
+  memoryApiMode = cleanMode;
+  safeStorageSet(MODEL_STORAGE_KEY, cleanModel);
+  safeStorageSet(API_MODE_STORAGE_KEY, cleanMode);
 }
 
-function getCandidateModels() {
-  const preferred = getConfiguredModel();
-  const list = [preferred, ...FALLBACK_GEMINI_MODELS];
-  return Array.from(new Set(list.filter(Boolean)));
+function buildCandidateList({ preferSaved = true } = {}) {
+  const list = [];
+  const seen = new Set();
+
+  const add = (apiMode, model) => {
+    const key = `${apiMode}:${model}`;
+    if (!model || seen.has(key)) return;
+    seen.add(key);
+    list.push({ apiMode, model });
+  };
+
+  if (preferSaved) {
+    const saved = getSavedTarget();
+    if (saved) {
+      add(saved.apiMode, saved.model);
+    }
+  }
+
+  for (const item of STATIC_CANDIDATES) {
+    add(item.apiMode, item.model);
+  }
+
+  return list;
 }
 
 export function getApiKey() {
@@ -172,34 +262,46 @@ export function setApiKey(key) {
 
 export function clearApiKey() {
   memoryApiKey = '';
+  memoryModel = DEFAULT_GEMINI_MODEL;
+  memoryApiMode = 'generateContent';
   safeStorageRemove(API_KEY_STORAGE_KEY);
+  safeStorageRemove(MODEL_STORAGE_KEY);
+  safeStorageRemove(API_MODE_STORAGE_KEY);
 }
 
 export function hasApiKey() {
   return getApiKey().length > 0;
 }
 
+function sanitizeErrorSnippet(rawText = '') {
+  return String(rawText || '')
+    .replace(/AQ\.[A-Za-z0-9._-]+/g, '[KEY]')
+    .replace(/AIza[0-9A-Za-z_-]{15,}/g, '[KEY]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140);
+}
+
 function extractApiErrorDetail(errorBodyText = '') {
   try {
     const parsed = JSON.parse(String(errorBodyText || ''));
     const msg = parsed?.error?.message || parsed?.message || '';
-    return String(msg).trim();
+    return sanitizeErrorSnippet(msg);
   } catch {
-    return String(errorBodyText || '').trim();
+    return sanitizeErrorSnippet(errorBodyText);
   }
 }
 
-function isModelUnavailableError(status, errorBodyText = '') {
+function isAuthError(status, errorBodyText = '') {
   const lower = extractApiErrorDetail(errorBodyText).toLowerCase();
-  if (status === 404) return true;
+  if (status === 401 || status === 403) return true;
   if (
     status === 400 &&
-    (lower.includes('model') &&
-      (lower.includes('not found') ||
-        lower.includes('not supported') ||
-        lower.includes('invalid') ||
-        lower.includes('unavailable') ||
-        lower.includes('deprecated')))
+    (lower.includes('api key') ||
+      lower.includes('api_key') ||
+      lower.includes('unauthenticated') ||
+      lower.includes('permission_denied') ||
+      lower.includes('invalid key'))
   ) {
     return true;
   }
@@ -209,39 +311,33 @@ function isModelUnavailableError(status, errorBodyText = '') {
 function mapHttpErrorMessageTh(status, errorBodyText = '') {
   const detail = extractApiErrorDetail(errorBodyText);
   const lower = detail.toLowerCase();
+  const suffix = detail ? ` [${status}: ${detail}]` : ` [${status}]`;
 
   if (
     lower.includes('verify') ||
     lower.includes('verification') ||
     lower.includes('free tier') ||
-    lower.includes('billing')
+    lower.includes('billing') ||
+    lower.includes('prepayment')
   ) {
-    return `โปรเจกต์ Google AI Studio นี้อาจยังต้องยืนยันตัวตนหรือเปิดสิทธิ์ใช้งาน Free Tier/Billing ก่อน (${status}) กรุณาตรวจสอบที่ aistudio.google.com ครับ`;
+    return `โปรเจกต์ Google AI Studio นี้อาจต้องยืนยันตัวตนหรือเปิดสิทธิ์ Free Tier/Billing ก่อน กรุณาตรวจสอบที่ aistudio.google.com${suffix}`;
   }
-  if (
-    status === 401 ||
-    status === 403 ||
-    (status === 400 &&
-      (lower.includes('api key') ||
-        lower.includes('api_key') ||
-        lower.includes('unauthenticated') ||
-        lower.includes('permission')))
-  ) {
-    return 'API Key ไม่ถูกต้อง ถูกจำกัดสิทธิ์ หรือถูกเพิกถอนแล้ว กรุณาตรวจสอบหรือสร้างคีย์ใหม่จาก Google AI Studio ครับ';
+  if (isAuthError(status, errorBodyText)) {
+    return `API Key ไม่ถูกต้อง ถูกจำกัดสิทธิ์ หรือถูกเพิกถอนแล้ว (คีย์ที่เพิ่งสร้างอาจต้องรอ ~1 นาที) กรุณาตรวจสอบที่ Google AI Studio${suffix}`;
   }
   if (status === 400) {
-    return 'คำขอไม่ถูกต้อง (400) กรุณาลองใหม่อีกครั้งครับ';
+    return `คำขอไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง${suffix}`;
   }
   if (status === 404) {
-    return 'ไม่พบโมเดล Gemini ที่โปรเจกต์นี้ใช้งานได้ (404) กรุณาตรวจสอบโปรเจกต์และสิทธิ์โมเดลใน Google AI Studio ครับ';
+    return `ไม่พบโมเดล Gemini ที่โปรเจกต์นี้ใช้งานได้ กรุณาตรวจสอบโปรเจกต์ใน Google AI Studio${suffix}`;
   }
   if (status === 429) {
-    return 'ใช้งานเกินโควต้าชั่วคราว (429) กรุณารอสักครู่แล้วลองใหม่อีกครั้งครับ';
+    return `ใช้งานเกินโควต้าชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้ง${suffix}`;
   }
   if (status >= 500) {
-    return 'ระบบ Gemini ขัดข้องชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้งครับ';
+    return `ระบบ Gemini ขัดข้องชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้ง${suffix}`;
   }
-  return `เชื่อมต่อ Gemini ไม่สำเร็จ (รหัส ${status}) กรุณาลองใหม่อีกครั้งครับ`;
+  return `เชื่อมต่อ Gemini ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง${suffix}`;
 }
 
 async function fetchWithTimeout(url, options, timeoutMs) {
@@ -265,55 +361,211 @@ async function fetchWithTimeout(url, options, timeoutMs) {
   }
 }
 
-async function callInteractionsWithFallback({ apiKey, buildPayload, timeoutMs }) {
-  const candidates = getCandidateModels();
-  let lastStatus = null;
-  let lastBodyText = '';
-
-  for (let i = 0; i < candidates.length; i += 1) {
-    const model = candidates[i];
+async function discoverLiveGenerateContentModels(apiKey) {
+  try {
     const response = await fetchWithTimeout(
-      GEMINI_INTERACTIONS_URL,
+      `${GEMINI_MODELS_BASE}?pageSize=100`,
       {
-        method: 'POST',
+        method: 'GET',
         headers: {
-          'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
         },
-        body: JSON.stringify(buildPayload(model)),
       },
-      timeoutMs
+      LIST_MODELS_TIMEOUT_MS
     );
 
-    if (response.ok) {
-      setConfiguredModel(model);
-      const apiJson = await response.json();
-      return { model, apiJson };
+    if (!response.ok) {
+      let bodyText = '';
+      try {
+        bodyText = await response.text();
+      } catch {
+        // Ignore body read error.
+      }
+      if (isAuthError(response.status, bodyText)) {
+        throw createUserError(mapHttpErrorMessageTh(response.status, bodyText), {
+          status: response.status,
+        });
+      }
+      return [];
     }
 
-    let bodyText = '';
-    try {
-      bodyText = await response.text();
-    } catch {
-      // Ignore body read error.
+    const data = await response.json();
+    const models = Array.isArray(data?.models) ? data.models : [];
+
+    const filtered = models
+      .filter((m) => {
+        const methods = Array.isArray(m?.supportedGenerationMethods)
+          ? m.supportedGenerationMethods
+          : [];
+        if (!methods.includes('generateContent')) return false;
+        const name = String(m?.name || '').replace(/^models\//, '');
+        const lower = name.toLowerCase();
+        if (!lower || isDeprecatedModel(lower)) return false;
+        if (NON_CHAT_MODEL_KEYWORDS.some((kw) => lower.includes(kw))) return false;
+        return lower.startsWith('gemini-') || lower.startsWith('gemma-');
+      })
+      .map((m) => String(m.name).replace(/^models\//, ''));
+
+    // Prioritize fast/chat models first.
+    const score = (name) => {
+      const lower = name.toLowerCase();
+      if (lower.includes('helium')) return 0;
+      if (lower.includes('hydrogen')) return 1;
+      if (lower.includes('3.5-flash-lite')) return 2;
+      if (lower.includes('flash-latest')) return 3;
+      if (lower.includes('flash-lite')) return 4;
+      if (lower.includes('flash')) return 5;
+      if (lower.startsWith('gemini-')) return 6;
+      return 7;
+    };
+
+    return Array.from(new Set(filtered)).sort((a, b) => score(a) - score(b));
+  } catch (err) {
+    if (err?.status && isAuthError(err.status, err.message)) {
+      throw err;
     }
+    return [];
+  }
+}
 
-    lastStatus = response.status;
-    lastBodyText = bodyText;
+async function sendSingleCandidateRequest({
+  apiKey,
+  apiMode,
+  model,
+  interactionsPayload,
+  generateContentPayload,
+  timeoutMs,
+}) {
+  const url =
+    apiMode === 'interactions'
+      ? GEMINI_INTERACTIONS_URL
+      : `${GEMINI_MODELS_BASE}/${encodeURIComponent(model)}:generateContent`;
 
-    // If this model is unavailable on the user's project/tier, try the next fallback model.
-    if (isModelUnavailableError(response.status, bodyText) && i < candidates.length - 1) {
-      continue;
-    }
+  const bodyObj =
+    apiMode === 'interactions'
+      ? interactionsPayload(model)
+      : generateContentPayload(model);
 
-    throw createUserError(mapHttpErrorMessageTh(response.status, bodyText), {
-      status: response.status,
-    });
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(bodyObj),
+    },
+    timeoutMs
+  );
+
+  if (response.ok) {
+    const apiJson = await response.json();
+    return { ok: true, apiJson };
   }
 
-  throw createUserError(mapHttpErrorMessageTh(lastStatus || 404, lastBodyText), {
-    status: lastStatus || 404,
-  });
+  let bodyText = '';
+  try {
+    bodyText = await response.text();
+  } catch {
+    // Ignore body read error.
+  }
+
+  return {
+    ok: false,
+    status: response.status,
+    bodyText,
+  };
+}
+
+async function callGeminiWithFailover({
+  apiKey,
+  interactionsPayload,
+  generateContentPayload,
+  timeoutMs,
+  preferSaved = true,
+  allowDiscovery = true,
+}) {
+  const candidates = buildCandidateList({ preferSaved });
+  const triedKeys = new Set();
+  let lastStatus = null;
+  let lastBodyText = '';
+  let lastNetworkErr = null;
+
+  const tryList = async (list) => {
+    for (const candidate of list) {
+      const key = `${candidate.apiMode}:${candidate.model}`;
+      if (triedKeys.has(key)) continue;
+      triedKeys.add(key);
+
+      try {
+        const res = await sendSingleCandidateRequest({
+          apiKey,
+          apiMode: candidate.apiMode,
+          model: candidate.model,
+          interactionsPayload,
+          generateContentPayload,
+          timeoutMs,
+        });
+
+        if (res.ok) {
+          saveWorkingTarget(candidate.apiMode, candidate.model);
+          return {
+            apiMode: candidate.apiMode,
+            model: candidate.model,
+            apiJson: res.apiJson,
+          };
+        }
+
+        lastStatus = res.status;
+        lastBodyText = res.bodyText;
+
+        // Immediately stop on true authentication/key errors (401/403/invalid key).
+        if (isAuthError(res.status, res.bodyText)) {
+          throw createUserError(mapHttpErrorMessageTh(res.status, res.bodyText), {
+            status: res.status,
+          });
+        }
+        // Otherwise (404, 400 model/schema mismatch, 429 per-model quota, 5xx overload/internal),
+        // seamlessly fail over to the next candidate.
+      } catch (err) {
+        if (err?.status && isAuthError(err.status, err.message)) {
+          throw err;
+        }
+        lastNetworkErr = err;
+      }
+    }
+    return null;
+  };
+
+  // 1. Try saved + static modern candidates first.
+  const firstHit = await tryList(candidates);
+  if (firstHit) return firstHit;
+
+  // 2. If all static candidates failed (and key wasn't rejected with 401/403),
+  // ask Google's live models.list endpoint which models this exact key can run.
+  if (allowDiscovery) {
+    const discovered = await discoverLiveGenerateContentModels(apiKey);
+    if (discovered.length > 0) {
+      const dynamicCandidates = discovered
+        .slice(0, 4)
+        .map((model) => ({ apiMode: 'generateContent', model }));
+      const secondHit = await tryList(dynamicCandidates);
+      if (secondHit) return secondHit;
+    }
+  }
+
+  if (lastStatus !== null) {
+    throw createUserError(mapHttpErrorMessageTh(lastStatus, lastBodyText), {
+      status: lastStatus,
+    });
+  }
+  if (lastNetworkErr?.userMessageTh) {
+    throw lastNetworkErr;
+  }
+  throw createUserError(
+    'เชื่อมต่อ Gemini ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตและคีย์อีกครั้งครับ'
+  );
 }
 
 export async function testApiKey(apiKey) {
@@ -326,16 +578,22 @@ export async function testApiKey(apiKey) {
   }
 
   try {
-    const { model } = await callInteractionsWithFallback({
+    const { model } = await callGeminiWithFailover({
       apiKey: candidateKey,
-      timeoutMs: TEST_TIMEOUT_MS,
-      buildPayload: (modelName) => ({
+      timeoutMs: TEST_ATTEMPT_TIMEOUT_MS,
+      preferSaved: false,
+      allowDiscovery: true,
+      interactionsPayload: (modelName) => ({
         model: modelName,
         input: 'Reply with OK',
-        generation_config: {
-          max_output_tokens: 64,
-        },
-        store: false,
+      }),
+      generateContentPayload: () => ({
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: 'Reply with OK' }],
+          },
+        ],
       }),
     });
 
@@ -402,20 +660,16 @@ function buildSystemInstruction(scenario, snacks) {
   ].join('\n');
 }
 
-function normalizeHistoryToSteps(history, sellerMessage) {
-  const steps = [];
-
-  const pushStep = (type, text) => {
+function normalizeHistoryEntries(history, sellerMessage) {
+  const entries = [];
+  const pushEntry = (role, text) => {
     const clean = String(text || '').trim();
     if (!clean) return;
-    const prev = steps[steps.length - 1];
-    if (prev && prev.type === type) {
-      prev.content[0].text = `${prev.content[0].text}\n${clean}`;
+    const prev = entries[entries.length - 1];
+    if (prev && prev.role === role) {
+      prev.text = `${prev.text}\n${clean}`;
     } else {
-      steps.push({
-        type,
-        content: [{ type: 'text', text: clean }],
-      });
+      entries.push({ role, text: clean });
     }
   };
 
@@ -440,28 +694,36 @@ function normalizeHistoryToSteps(history, sellerMessage) {
       item.parts?.[0]?.text ??
       '';
 
-    pushStep(isModel ? 'model_output' : 'user_input', text);
+    pushEntry(isModel ? 'model' : 'user', text);
   }
 
-  // Ensure the conversation history begins with a user_input step.
-  if (steps.length > 0 && steps[0].type === 'model_output') {
-    steps.unshift({
-      type: 'user_input',
-      content: [
-        {
-          type: 'text',
-          text: '[The tourist walks up to the Thai snack stall and starts talking.]',
-        },
-      ],
+  if (entries.length > 0 && entries[0].role === 'model') {
+    entries.unshift({
+      role: 'user',
+      text: '[The tourist walks up to the Thai snack stall and starts talking.]',
     });
   }
 
-  pushStep('user_input', `Seller says: "${sellerMessage}"`);
-  return steps;
+  pushEntry('user', `Seller says: "${sellerMessage}"`);
+  return entries;
+}
+
+function normalizeHistoryToSteps(history, sellerMessage) {
+  return normalizeHistoryEntries(history, sellerMessage).map((entry) => ({
+    type: entry.role === 'model' ? 'model_output' : 'user_input',
+    content: [{ type: 'text', text: entry.text }],
+  }));
+}
+
+function normalizeHistoryToContents(history, sellerMessage) {
+  return normalizeHistoryEntries(history, sellerMessage).map((entry) => ({
+    role: entry.role,
+    parts: [{ text: entry.text }],
+  }));
 }
 
 function extractResponseText(apiJson) {
-  // 1. Interactions API v1 schema: `steps` array with `model_output` steps.
+  // 1. Interactions API schema: `steps` array with `model_output` steps.
   if (Array.isArray(apiJson?.steps)) {
     const modelOutputSteps = apiJson.steps.filter(
       (step) => step && step.type === 'model_output' && Array.isArray(step.content)
@@ -491,7 +753,7 @@ function extractResponseText(apiJson) {
     }
   }
 
-  // 3. Fallback: classic `candidates` structure.
+  // 3. GenerateContent API schema: `candidates[0].content.parts` (skipping thought parts).
   const parts = apiJson?.candidates?.[0]?.content?.parts;
   if (Array.isArray(parts)) {
     const visibleParts = parts
@@ -499,6 +761,12 @@ function extractResponseText(apiJson) {
       .map((part) => part.text);
     if (visibleParts.length > 0) {
       return visibleParts.join('\n').trim();
+    }
+    const allText = parts
+      .filter((part) => part && typeof part.text === 'string')
+      .map((part) => part.text);
+    if (allText.length > 0) {
+      return allText.join('\n').trim();
     }
   }
 
@@ -587,25 +855,39 @@ export async function sendRoleplayTurn({
 
   const systemInstruction = buildSystemInstruction(scenario, snacks);
   const inputSteps = normalizeHistoryToSteps(history, cleanMessage);
+  const contents = normalizeHistoryToContents(history, cleanMessage);
 
   let apiJson;
   try {
-    const result = await callInteractionsWithFallback({
+    const result = await callGeminiWithFailover({
       apiKey,
       timeoutMs: REQUEST_TIMEOUT_MS,
-      buildPayload: (modelName) => ({
+      preferSaved: true,
+      allowDiscovery: true,
+      interactionsPayload: (modelName) => ({
         model: modelName,
         system_instruction: systemInstruction,
         input: inputSteps,
         response_format: {
           type: 'text',
           mime_type: 'application/json',
-          schema: ROLEPLAY_RESPONSE_SCHEMA,
+          schema: ROLEPLAY_JSON_SCHEMA,
         },
         generation_config: {
           max_output_tokens: 2048,
         },
         store: false,
+      }),
+      generateContentPayload: () => ({
+        systemInstruction: {
+          parts: [{ text: systemInstruction }],
+        },
+        contents,
+        generationConfig: {
+          maxOutputTokens: 2048,
+          responseMimeType: 'application/json',
+          responseSchema: ROLEPLAY_DISCOVERY_SCHEMA,
+        },
       }),
     });
     apiJson = result.apiJson;
