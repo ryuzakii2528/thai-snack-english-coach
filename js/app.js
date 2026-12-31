@@ -172,6 +172,7 @@ const dom = {
   toggleKeyVisibility: document.getElementById('toggle-key-visibility'),
   apiTestFeedback: document.getElementById('api-test-feedback'),
   saveTestKeyBtn: document.getElementById('save-test-key-btn'),
+  saveOnlyKeyBtn: document.getElementById('save-only-key-btn'),
   clearKeyBtn: document.getElementById('clear-key-btn'),
   accentUsBtn: document.getElementById('accent-us-btn'),
   accentGbBtn: document.getElementById('accent-gb-btn'),
@@ -1226,6 +1227,21 @@ async function handleSaveAndTestKey() {
   }
 }
 
+function handleSaveOnlyKey() {
+  const candidate = dom.apiKeyInput.value.trim();
+  if (!candidate) {
+    showApiFeedback('err', 'กรุณาวาง Gemini API Key ก่อนกดบันทึกนะครับ');
+    return;
+  }
+  setApiKey(candidate);
+  syncApiKeyUI();
+  showApiFeedback(
+    'ok',
+    '✅ บันทึกคีย์ไว้ในเครื่องแล้วครับ! ลองไปที่แท็บ "ฝึกพูด Roleplay" แล้วเริ่มคุยกับลูกค้า AI ได้เลย'
+  );
+  showToast('บันทึก Gemini API Key เรียบร้อยแล้ว');
+}
+
 function handleClearKey() {
   clearApiKey();
   dom.apiKeyInput.value = '';
@@ -1288,6 +1304,9 @@ function bindEvents() {
     dom.toggleKeyVisibility.setAttribute('aria-pressed', String(!showing));
   });
   dom.saveTestKeyBtn.addEventListener('click', handleSaveAndTestKey);
+  if (dom.saveOnlyKeyBtn) {
+    dom.saveOnlyKeyBtn.addEventListener('click', handleSaveOnlyKey);
+  }
   dom.clearKeyBtn.addEventListener('click', handleClearKey);
 
   // Sync API key UI if changed in another tab

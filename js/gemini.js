@@ -14,19 +14,27 @@ const GEMINI_MODELS_BASE =
   'https://generativelanguage.googleapis.com/v1beta/models';
 
 const STATIC_CANDIDATES = [
+  { apiMode: 'generateContent', model: 'gemini-3.5-flash-lite' },
   { apiMode: 'generateContent', model: 'gemini-helium' },
   { apiMode: 'interactions', model: 'gemini-helium' },
   { apiMode: 'generateContent', model: 'gemini-4-hydrogen' },
-  { apiMode: 'generateContent', model: 'gemini-3.5-flash-lite' },
-  { apiMode: 'generateContent', model: 'gemini-flash-latest' },
   { apiMode: 'generateContent', model: 'gemini-3.1-flash-lite' },
-  { apiMode: 'interactions', model: 'gemini-4-hydrogen' },
+  { apiMode: 'generateContent', model: 'gemini-flash-latest' },
   { apiMode: 'interactions', model: 'gemini-3.5-flash-lite' },
+  { apiMode: 'interactions', model: 'gemini-4-hydrogen' },
 ];
 
-const REQUEST_TIMEOUT_MS = 22000;
-const TEST_ATTEMPT_TIMEOUT_MS = 10000;
-const LIST_MODELS_TIMEOUT_MS = 8000;
+const TEST_RACE_CANDIDATES = [
+  { apiMode: 'generateContent', model: 'gemini-3.5-flash-lite' },
+  { apiMode: 'generateContent', model: 'gemini-helium' },
+  { apiMode: 'interactions', model: 'gemini-helium' },
+  { apiMode: 'generateContent', model: 'gemini-4-hydrogen' },
+  { apiMode: 'generateContent', model: 'gemini-3.1-flash-lite' },
+];
+
+const REQUEST_TIMEOUT_MS = 25000;
+const TEST_RACE_TIMEOUT_MS = 18000;
+const LIST_MODELS_TIMEOUT_MS = 10000;
 
 const DEPRECATED_MODEL_PREFIXES = ['gemini-2.0-', 'gemini-1.5-', 'gemini-1.0-'];
 const NON_CHAT_MODEL_KEYWORDS = [
@@ -182,6 +190,29 @@ function createUserError(messageTh, { status = null, cause = null } = {}) {
 function isDeprecatedModel(modelName) {
   const lower = String(modelName || '').trim().toLowerCase();
   return DEPRECATED_MODEL_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
+function getFastThinkingLevel(modelName) {
+  const lower = String(modelName || '').toLowerCase();
+  if (
+    lower.includes('helium') ||
+    lower.includes('3.5-flash-lite') ||
+    lower.includes('3.1-flash-lite') ||
+    lower.includes('3.6-flash') ||
+    lower.includes('3-flash')
+  ) {
+    return 'minimal';
+  }
+  if (
+    lower.includes('hydrogen') ||
+    lower.includes('neon') ||
+    lower.includes('carbon') ||
+    lower.includes('3.8-flash') ||
+    lower.includes('3.7-flash')
+  ) {
+    return 'low';
+  }
+  return null;
 }
 
 function getSavedTarget() {
@@ -340,17 +371,35 @@ function mapHttpErrorMessageTh(status, errorBodyText = '') {
   return `เชื่อมต่อ Gemini ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง${suffix}`;
 }
 
-async function fetchWithTimeout(url, options, timeoutMs) {
+async function fetchWithTimeout(url, options, timeoutMs, externalSignal = null) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (err) {
-    if (err?.name === 'AbortError') {
+    if (timedOut || (err?.name === 'AbortError' && !externalSignal?.aborted)) {
       throw createUserError(
-        'การเชื่อมต่อใช้เวลานานเกินไป กรุณาตรวจสอบสัญญาณอินเทอร์เน็ตแล้วลองใหม่ครับ',
+        'การเชื่อมต่อใช้เวลานานเกินไป กรุณาตรวจสอบสัญญาณอินเทอร์เน็ต หรือกด "บันทึกคีย์ทันที (ข้ามการทดสอบ)" แทนได้ครับ',
         { cause: err }
       );
+    }
+    if (externalSignal?.aborted) {
+      throw err;
     }
     throw createUserError(
       'เชื่อมต่ออินเทอร์เน็ตไม่ได้ กรุณาตรวจสอบเน็ตหรือลองใช้โหมดทดลอง (Demo Mode) แทนครับ',
@@ -358,6 +407,9 @@ async function fetchWithTimeout(url, options, timeoutMs) {
     );
   } finally {
     clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 
@@ -406,17 +458,18 @@ async function discoverLiveGenerateContentModels(apiKey) {
       })
       .map((m) => String(m.name).replace(/^models\//, ''));
 
-    // Prioritize fast/chat models first.
+    // Prioritize fast/low-latency chat models first.
     const score = (name) => {
       const lower = name.toLowerCase();
-      if (lower.includes('helium')) return 0;
-      if (lower.includes('hydrogen')) return 1;
-      if (lower.includes('3.5-flash-lite')) return 2;
-      if (lower.includes('flash-latest')) return 3;
-      if (lower.includes('flash-lite')) return 4;
-      if (lower.includes('flash')) return 5;
-      if (lower.startsWith('gemini-')) return 6;
-      return 7;
+      if (lower.includes('3.5-flash-lite')) return 0;
+      if (lower.includes('helium')) return 1;
+      if (lower.includes('3.1-flash-lite')) return 2;
+      if (lower.includes('flash-lite')) return 3;
+      if (lower.includes('hydrogen')) return 4;
+      if (lower.includes('flash-latest')) return 5;
+      if (lower.includes('flash')) return 6;
+      if (lower.startsWith('gemini-')) return 7;
+      return 8;
     };
 
     return Array.from(new Set(filtered)).sort((a, b) => score(a) - score(b));
@@ -435,6 +488,7 @@ async function sendSingleCandidateRequest({
   interactionsPayload,
   generateContentPayload,
   timeoutMs,
+  signal = null,
 }) {
   const url =
     apiMode === 'interactions'
@@ -456,7 +510,8 @@ async function sendSingleCandidateRequest({
       },
       body: JSON.stringify(bodyObj),
     },
-    timeoutMs
+    timeoutMs,
+    signal
   );
 
   if (response.ok) {
@@ -476,6 +531,111 @@ async function sendSingleCandidateRequest({
     status: response.status,
     bodyText,
   };
+}
+
+function buildTestPayloads() {
+  return {
+    interactionsPayload: (modelName) => {
+      const level = getFastThinkingLevel(modelName);
+      const body = {
+        model: modelName,
+        input: 'Reply with OK',
+      };
+      if (level) {
+        body.generation_config = { thinking_level: level };
+      }
+      return body;
+    },
+    generateContentPayload: (modelName) => {
+      const level = getFastThinkingLevel(modelName);
+      const body = {
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: 'Reply with OK' }],
+          },
+        ],
+      };
+      if (level) {
+        body.generationConfig = {
+          thinkingConfig: { thinkingLevel: level.toUpperCase() },
+        };
+      }
+      return body;
+    },
+  };
+}
+
+async function raceCandidateWave({
+  apiKey,
+  candidates,
+  interactionsPayload,
+  generateContentPayload,
+  timeoutMs,
+}) {
+  const raceController = new AbortController();
+  const failures = [];
+  let resolved = false;
+
+  return new Promise((resolve) => {
+    let remaining = candidates.length;
+    if (remaining === 0) {
+      resolve({ winner: null, failures });
+      return;
+    }
+
+    const finishOneFailure = (failure) => {
+      failures.push(failure);
+      remaining -= 1;
+      if (!resolved && remaining <= 0) {
+        resolve({ winner: null, failures });
+      }
+    };
+
+    for (const candidate of candidates) {
+      sendSingleCandidateRequest({
+        apiKey,
+        apiMode: candidate.apiMode,
+        model: candidate.model,
+        interactionsPayload,
+        generateContentPayload,
+        timeoutMs,
+        signal: raceController.signal,
+      })
+        .then((res) => {
+          if (resolved) return;
+          if (res.ok) {
+            resolved = true;
+            raceController.abort();
+            saveWorkingTarget(candidate.apiMode, candidate.model);
+            resolve({
+              winner: {
+                apiMode: candidate.apiMode,
+                model: candidate.model,
+                apiJson: res.apiJson,
+              },
+              failures,
+            });
+            return;
+          }
+          finishOneFailure({
+            model: candidate.model,
+            apiMode: candidate.apiMode,
+            status: res.status,
+            bodyText: res.bodyText,
+          });
+        })
+        .catch((err) => {
+          if (resolved) return;
+          finishOneFailure({
+            model: candidate.model,
+            apiMode: candidate.apiMode,
+            status: null,
+            error: err,
+          });
+        });
+    }
+  });
 }
 
 async function callGeminiWithFailover({
@@ -520,14 +680,11 @@ async function callGeminiWithFailover({
         lastStatus = res.status;
         lastBodyText = res.bodyText;
 
-        // Immediately stop on true authentication/key errors (401/403/invalid key).
         if (isAuthError(res.status, res.bodyText)) {
           throw createUserError(mapHttpErrorMessageTh(res.status, res.bodyText), {
             status: res.status,
           });
         }
-        // Otherwise (404, 400 model/schema mismatch, 429 per-model quota, 5xx overload/internal),
-        // seamlessly fail over to the next candidate.
       } catch (err) {
         if (err?.status && isAuthError(err.status, err.message)) {
           throw err;
@@ -538,12 +695,9 @@ async function callGeminiWithFailover({
     return null;
   };
 
-  // 1. Try saved + static modern candidates first.
   const firstHit = await tryList(candidates);
   if (firstHit) return firstHit;
 
-  // 2. If all static candidates failed (and key wasn't rejected with 401/403),
-  // ask Google's live models.list endpoint which models this exact key can run.
   if (allowDiscovery) {
     const discovered = await discoverLiveGenerateContentModels(apiKey);
     if (discovered.length > 0) {
@@ -577,29 +731,79 @@ export async function testApiKey(apiKey) {
     };
   }
 
+  const payloads = buildTestPayloads();
+
   try {
-    const { model } = await callGeminiWithFailover({
+    // Wave 1: Race the 5 fastest modern candidates in parallel (~1-2s on healthy connection).
+    const wave1 = await raceCandidateWave({
       apiKey: candidateKey,
-      timeoutMs: TEST_ATTEMPT_TIMEOUT_MS,
-      preferSaved: false,
-      allowDiscovery: true,
-      interactionsPayload: (modelName) => ({
-        model: modelName,
-        input: 'Reply with OK',
-      }),
-      generateContentPayload: () => ({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: 'Reply with OK' }],
-          },
-        ],
-      }),
+      candidates: TEST_RACE_CANDIDATES,
+      interactionsPayload: payloads.interactionsPayload,
+      generateContentPayload: payloads.generateContentPayload,
+      timeoutMs: TEST_RACE_TIMEOUT_MS,
     });
 
+    if (wave1.winner) {
+      return {
+        ok: true,
+        messageTh: `เชื่อมต่อ Gemini API สำเร็จ! (${wave1.winner.model}) พร้อมฝึกพูดโต้ตอบกับลูกค้า AI แล้วครับ`,
+      };
+    }
+
+    // If any attempt received a true auth error (401/403/invalid key), report it immediately.
+    const authFailure = wave1.failures.find(
+      (f) => f.status !== null && isAuthError(f.status, f.bodyText)
+    );
+    if (authFailure) {
+      return {
+        ok: false,
+        messageTh: mapHttpErrorMessageTh(authFailure.status, authFailure.bodyText),
+      };
+    }
+
+    // Wave 2: Query live models.list for this exact key and race up to 3 untried live models.
+    const triedModels = new Set(TEST_RACE_CANDIDATES.map((c) => c.model));
+    const discovered = await discoverLiveGenerateContentModels(candidateKey);
+    const dynamicCandidates = discovered
+      .filter((m) => !triedModels.has(m))
+      .slice(0, 3)
+      .map((model) => ({ apiMode: 'generateContent', model }));
+
+    if (dynamicCandidates.length > 0) {
+      const wave2 = await raceCandidateWave({
+        apiKey: candidateKey,
+        candidates: dynamicCandidates,
+        interactionsPayload: payloads.interactionsPayload,
+        generateContentPayload: (modelName) => ({
+          contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
+        }),
+        timeoutMs: TEST_RACE_TIMEOUT_MS,
+      });
+
+      if (wave2.winner) {
+        return {
+          ok: true,
+          messageTh: `เชื่อมต่อ Gemini API สำเร็จ! (${wave2.winner.model}) พร้อมฝึกพูดโต้ตอบกับลูกค้า AI แล้วครับ`,
+        };
+      }
+      wave1.failures.push(...wave2.failures);
+    }
+
+    // Pick the most informative HTTP failure if any response arrived from Google.
+    const httpFailure = wave1.failures.find((f) => f.status !== null);
+    if (httpFailure) {
+      return {
+        ok: false,
+        messageTh: mapHttpErrorMessageTh(httpFailure.status, httpFailure.bodyText),
+      };
+    }
+
+    const netFailure = wave1.failures.find((f) => f.error?.userMessageTh);
     return {
-      ok: true,
-      messageTh: `เชื่อมต่อ Gemini API สำเร็จ! (${model}) พร้อมฝึกพูดโต้ตอบกับลูกค้า AI แล้วครับ`,
+      ok: false,
+      messageTh:
+        netFailure?.error?.userMessageTh ||
+        'เชื่อมต่ออินเทอร์เน็ตไม่ได้ กรุณาตรวจสอบเน็ตหรือกด "บันทึกคีย์ทันที (ข้ามการทดสอบ)" ได้เลยครับ',
     };
   } catch (err) {
     return {
@@ -779,14 +983,12 @@ function parseJsonWithFallback(rawText) {
     throw new Error('Empty model response');
   }
 
-  // 1. Direct JSON parse.
   try {
     return JSON.parse(cleaned);
   } catch {
     // Continue to fence stripping.
   }
 
-  // 2. Strip markdown code fences (```json ... ``` or ``` ... ```).
   const unfenced = cleaned
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
@@ -797,7 +999,6 @@ function parseJsonWithFallback(rawText) {
     // Continue to substring extraction.
   }
 
-  // 3. Extract the outermost JSON object block.
   const firstBrace = unfenced.indexOf('{');
   const lastBrace = unfenced.lastIndexOf('}');
   if (firstBrace !== -1 && lastBrace > firstBrace) {
@@ -864,31 +1065,45 @@ export async function sendRoleplayTurn({
       timeoutMs: REQUEST_TIMEOUT_MS,
       preferSaved: true,
       allowDiscovery: true,
-      interactionsPayload: (modelName) => ({
-        model: modelName,
-        system_instruction: systemInstruction,
-        input: inputSteps,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: ROLEPLAY_JSON_SCHEMA,
-        },
-        generation_config: {
-          max_output_tokens: 2048,
-        },
-        store: false,
-      }),
-      generateContentPayload: () => ({
-        systemInstruction: {
-          parts: [{ text: systemInstruction }],
-        },
-        contents,
-        generationConfig: {
+      interactionsPayload: (modelName) => {
+        const level = getFastThinkingLevel(modelName);
+        const generation_config = { max_output_tokens: 2048 };
+        if (level) {
+          generation_config.thinking_level = level;
+        }
+        return {
+          model: modelName,
+          system_instruction: systemInstruction,
+          input: inputSteps,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: ROLEPLAY_JSON_SCHEMA,
+          },
+          generation_config,
+          store: false,
+        };
+      },
+      generateContentPayload: (modelName) => {
+        const level = getFastThinkingLevel(modelName);
+        const generationConfig = {
           maxOutputTokens: 2048,
           responseMimeType: 'application/json',
           responseSchema: ROLEPLAY_DISCOVERY_SCHEMA,
-        },
-      }),
+        };
+        if (level) {
+          generationConfig.thinkingConfig = {
+            thinkingLevel: level.toUpperCase(),
+          };
+        }
+        return {
+          systemInstruction: {
+            parts: [{ text: systemInstruction }],
+          },
+          contents,
+          generationConfig,
+        };
+      },
     });
     apiJson = result.apiJson;
   } catch (err) {
