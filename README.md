@@ -14,7 +14,7 @@
 1. **ข้าวเม่าทอด** — *Fried banana coated with crispy rice*
 2. **ขนมดอกโดน** — *Southern Thai sweet coconut pancake*
 3. **หัวมันกวนทอด** — *Fried sweet cassava balls*
-4. **ข้าวเหนียวขาวและข้าวเหนียวดำกวนทอด** — *Fried sweet sticky rice cakes, white and black*
+4. **ข้าวเหนียวขาวและข้าวเหนียวดำกวนทอด** — *Fried sweet sticky rice balls, white and black*
 5. **ขนมมดทอด** — *Crispy fried sweet rice balls with mung bean filling*
 
 - กดปุ่ม **🔊 ฟังเสียง** เพื่อฟังสำเนียงภาษาอังกฤษจริงผ่าน Web Speech API
